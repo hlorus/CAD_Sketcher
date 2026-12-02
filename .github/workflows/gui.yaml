@@ -1,0 +1,79 @@
+name: gui
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [ci-blender-5.3]
+
+jobs:
+  gui:
+    # Draw handlers, gizmos and timers only run with a window. Blender draws
+    # into a virtual X display through Mesa's software OpenGL, the closest CI
+    # gets to a weak GPU.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        blender-version: ["5.0", "latest"]
+        addon-ref: [""]
+        include:
+          - blender-version: "latest"
+            addon-ref: "v0.32.1"
+    name: gui (blender ${{ matrix.blender-version }}${{ matrix.addon-ref && format(', addon {0}', matrix.addon-ref) || '' }})
+    steps:
+      - name: Install display and software OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 libxkbcommon0 \
+            libxi6 libxrender1 libxxf86vm1 libxfixes3 libsm6 libice6
+
+      - uses: moguri/setup-blender@v1
+        with:
+          blender-version: ${{ matrix.blender-version }}
+
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+        with:
+          path: scripts-src
+
+      - name: Checkout Addon
+        uses: actions/checkout@v4
+        with:
+          path: CAD_Sketcher
+          ref: ${{ matrix.addon-ref }}
+
+      - name: Build and install
+        working-directory: ./CAD_Sketcher
+        run: |
+          blender --background --command extension build --output-filepath ./CAD_Sketcher.zip
+          blender --background --command extension install-file --repo user_default --enable ./CAD_Sketcher.zip
+
+      - name: Idle after adding geometry
+        run: |
+          set +e
+          timeout 180 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            blender --factory-startup --python scripts-src/testing/gui_idle_after_edit.py \
+            > idle.log 2>&1
+          code=$?
+          cat idle.log
+          echo "blender exit code: $code"
+          grep -q "^IDLE OK" idle.log || { echo "::error::Blender did not survive (exit $code)"; exit 1; }
+          if grep -q "Traceback (most recent call last)" idle.log; then
+            echo "::error::traceback during the run"; exit 1
+          fi
+
+      - name: GUI smoke
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            blender --factory-startup --python CAD_Sketcher/testing/gui_smoke.py \
+            > smoke.log 2>&1
+          code=$?
+          cat smoke.log
+          echo "blender exit code: $code"
+          grep -q "^SMOKE OK" smoke.log || { echo "::error::smoke did not complete (exit $code)"; exit 1; }
+          if grep -q "Traceback (most recent call last)" smoke.log; then
+            echo "::error::traceback during the run"; exit 1
+          fi
