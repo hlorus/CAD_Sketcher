@@ -80,30 +80,32 @@ def _format_imperial_length(value, precision, unit_length="INCH") -> str:
     """
 
     if unit_length in ("INCHES", "FEET"):
-        value *= BU_TO_INCHES
-        (inches, num, denom) = _inches_to_fraction(value, precision)
+        # Split the size alone: feet, inches and fraction share one sign, and
+        # divmod would round a negative number of inches down to the next foot.
+        (inches, num, denom) = _inches_to_fraction(abs(value) * BU_TO_INCHES, precision)
+        sign = "-" if value < 0 and (inches or num) else ""
         if unit_length == "FEET":
             (feet, inches) = divmod(inches, INCHES_PER_FEET)
         else:
             feet = 0
         if feet > 0 and num > 0:
-            return "{}′ {}-{}⁄{}″".format(feet, inches, num, denom)
+            return "{}{}′ {}-{}⁄{}″".format(sign, feet, inches, num, denom)
         elif feet > 0:
-            return "{}′ {}″".format(feet, inches)
+            return "{}{}′ {}″".format(sign, feet, inches)
         elif num > 0:
-            return "{}-{}⁄{}″".format(inches, num, denom)
+            return "{}{}-{}⁄{}″".format(sign, inches, num, denom)
         else:
-            return "{}″".format(inches)
+            return "{}{}″".format(sign, inches)
     elif unit_length == "MILES":
         pass
     elif unit_length == "THOU":
         pass
-    # Adaptive
+    # Adaptive, at Blender's own precision: that one counts decimals, ours the
+    # fractions of an inch.
     return bpy.utils.units.to_string(
         "IMPERIAL",
         "LENGTH",
         value,
-        precision=precision,
         split_unit=False,
         compatible_unit=False,
     )
