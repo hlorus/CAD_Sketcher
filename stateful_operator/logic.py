@@ -329,8 +329,10 @@ class StatefulOperatorLogic(_StateMachineMixin):
                 subtype = prop.subtype if prop else None
             if hasattr(value, "__len__") and not isinstance(value, str):
                 # A coordinate's components are lengths; anything else is a
-                # plain tuple of numbers.
-                component = "DISTANCE" if subtype in ("XYZ", "TRANSLATION") else None
+                # plain tuple of numbers. Blender reports "XYZ" as "XYZ_LENGTH"
+                # once the property has a length unit, as the tools' points do.
+                is_coordinate = subtype in ("XYZ", "XYZ_LENGTH", "TRANSLATION")
+                component = "DISTANCE" if is_coordinate else None
                 for axis, number in enumerate(value):
                     if origin is not None and axis < len(origin):
                         number = number - origin[axis]

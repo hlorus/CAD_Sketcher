@@ -6,6 +6,8 @@ from mathutils import Vector
 
 from .. import global_data
 from ..stateful_operator.logic import StatefulOperatorLogic
+from ..units import format_distance
+from ..utilities.preferences import get_prefs
 from .utils import OpHarness, Sketch2dTestCase
 
 _NO_REGION = object()
@@ -90,6 +92,52 @@ class TestStateValueFormat(Sketch2dTestCase):
     def test_a_subtype_free_vector_stays_plain(self):
         text = _Formatter(None)._format_values([Vector((1.0, 2.0))])
         self.assertEqual(text, "(1.000, 2.000)")
+
+    def test_a_placed_point_is_shown_in_scene_units(self):
+        import bpy
+
+        # The subtype as Blender reports it for the registered tool, which is
+        # not the one the property was declared with.
+        tool = bpy.ops.view3d.slvs_add_rectangle.get_rna_type()
+        point = tool.properties["p2_fallback"]
+        text = _Formatter(point.subtype)._format_values([Vector((0.05, -0.1))])
+        self.assertEqual(
+            text, "({}, {})".format(format_distance(0.05), format_distance(-0.1))
+        )
+
+
+class TestSignedImperialLength(Sketch2dTestCase):
+    """A point reaching left or down has a negative length to show."""
+
+    INCH = 0.0254
+
+    def setUp(self):
+        super().setUp()
+        prefs = get_prefs()
+        self.addCleanup(setattr, prefs, "imperial_precision", prefs.imperial_precision)
+        prefs.imperial_precision = "4"
+        self.context.scene.unit_settings.system = "IMPERIAL"
+
+    def _label(self, length_unit, inches):
+        self.context.scene.unit_settings.length_unit = length_unit
+        return format_distance(inches * self.INCH)
+
+    def test_feet(self):
+        self.assertEqual(self._label("FEET", -3), "-3″")
+        self.assertEqual(self._label("FEET", -12), "-1′ 0″")
+        self.assertEqual(self._label("FEET", -15.25), "-1′ 3-1⁄4″")
+
+    def test_inches(self):
+        self.assertEqual(self._label("INCHES", -3.5), "-3-1⁄2″")
+        self.assertEqual(self._label("INCHES", -15.25), "-15-1⁄4″")
+
+    def test_miles_and_thou(self):
+        self.assertEqual(self._label("MILES", -63360), "-1 mi")
+        self.assertEqual(self._label("THOU", -0.005), "-5 thou")
+
+    def test_nothing_left_after_rounding_has_no_sign(self):
+        self.assertEqual(self._label("FEET", -0.01), "0″")
+        self.assertEqual(self._label("INCHES", -0.01), "0″")
 
 
 class TestStateValuePublish(Sketch2dTestCase):
